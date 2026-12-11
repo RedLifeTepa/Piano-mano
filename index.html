@@ -1,0 +1,1365 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Piano Aéreo Gestual</title>
+
+  <!-- Fuente Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- MediaPipe Hands y Camera Utils desde jsDelivr -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    /* Sliders estilizados */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.14);
+      height: 5px;
+      border-radius: 9999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+    }
+
+    /* Estilos de teclas del piano */
+    .piano-white-key {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(226, 232, 240, 0.96) 100%);
+      border: 1px solid rgba(15, 23, 42, 0.35);
+      border-bottom-left-radius: 10px;
+      border-bottom-right-radius: 10px;
+      transition: transform 0.06s ease, box-shadow 0.08s ease, background 0.08s ease;
+      transform-origin: top center;
+    }
+
+    .piano-black-key {
+      background: linear-gradient(180deg, #1e293b 0%, #020617 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-bottom-left-radius: 7px;
+      border-bottom-right-radius: 7px;
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.65), inset 0 -2px 4px rgba(255, 255, 255, 0.08);
+      transition: transform 0.06s ease, box-shadow 0.08s ease, background 0.08s ease;
+      transform-origin: top center;
+    }
+
+    /* Estados presionados por mano izquierda (Cian) y derecha (Magenta) o ratón (Esmeralda) */
+    .key-active-left.piano-white-key {
+      background: linear-gradient(180deg, #67e8f9 0%, #06b6d4 100%);
+      box-shadow: 0 0 24px rgba(34, 211, 238, 0.85), inset 0 0 12px rgba(255, 255, 255, 0.6);
+      transform: scaleY(0.975);
+    }
+    .key-active-left.piano-black-key {
+      background: linear-gradient(180deg, #22d3ee 0%, #0891b2 100%);
+      box-shadow: 0 0 22px rgba(34, 211, 238, 0.95);
+      transform: scaleY(0.96);
+    }
+
+    .key-active-right.piano-white-key {
+      background: linear-gradient(180deg, #f0abfc 0%, #d946ef 100%);
+      box-shadow: 0 0 24px rgba(232, 121, 249, 0.85), inset 0 0 12px rgba(255, 255, 255, 0.6);
+      transform: scaleY(0.975);
+    }
+    .key-active-right.piano-black-key {
+      background: linear-gradient(180deg, #e879f9 0%, #a21caf 100%);
+      box-shadow: 0 0 22px rgba(232, 121, 249, 0.95);
+      transform: scaleY(0.96);
+    }
+
+    .key-active-mouse.piano-white-key {
+      background: linear-gradient(180deg, #6ee7b7 0%, #10b981 100%);
+      box-shadow: 0 0 22px rgba(16, 185, 129, 0.8);
+      transform: scaleY(0.975);
+    }
+    .key-active-mouse.piano-black-key {
+      background: linear-gradient(180deg, #34d399 0%, #059669 100%);
+      box-shadow: 0 0 20px rgba(16, 185, 129, 0.9);
+      transform: scaleY(0.96);
+    }
+
+    /* Tecla objetivo en Modo Práctica */
+    @keyframes practicePulse {
+      0%, 100% { box-shadow: 0 0 0 2px #fbbf24, 0 0 22px rgba(251, 191, 36, 0.85); }
+      50% { box-shadow: 0 0 0 4px #fde68a, 0 0 34px rgba(251, 191, 36, 1); }
+    }
+    .key-practice-target {
+      animation: practicePulse 1.1s infinite ease-in-out;
+      position: relative;
+    }
+    .key-practice-target::after {
+      content: '▼';
+      position: absolute;
+      top: -24px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: #fbbf24;
+      font-size: 14px;
+      text-shadow: 0 0 10px rgba(251, 191, 36, 0.9);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen w-screen relative overflow-hidden">
+
+  <!-- Fondo ambiental -->
+  <div class="fixed inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_top,_rgba(56,189,248,0.12),_transparent_55%),radial-gradient(ellipse_at_bottom,_rgba(217,70,239,0.12),_transparent_55%)] z-0"></div>
+
+  <!-- Video oculto para captura -->
+  <video id="webcamVideo" class="hidden" playsinline autoplay muted></video>
+
+  <!-- Canvas de cámara en espejo (fondo) -->
+  <canvas id="cameraCanvas" class="fixed inset-0 w-full h-full object-cover pointer-events-none z-0 transition-opacity duration-300"></canvas>
+
+  <!-- Canvas de partículas musicales y efectos visuales -->
+  <canvas id="fxCanvas" class="fixed inset-0 w-full h-full pointer-events-none z-20"></canvas>
+
+  <!-- Canvas superior para el esqueleto y las 10 puntas de los dedos (por encima del piano) -->
+  <canvas id="handsOverlayCanvas" class="fixed inset-0 w-full h-full pointer-events-none z-40"></canvas>
+
+  <!-- Barra Superior (Glassmorphism) -->
+  <header class="fixed top-2.5 left-2.5 right-2.5 z-50 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-slate-900/75 backdrop-blur-xl border border-white/10 shadow-2xl">
+    <!-- Marca y botón de cámara -->
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 via-sky-500 to-fuchsia-500 flex items-center justify-center shadow-lg shadow-sky-500/20 shrink-0">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+        </svg>
+      </div>
+      <div class="hidden sm:block">
+        <h1 class="text-sm md:text-base font-bold tracking-tight text-white leading-tight">Piano Aéreo Gestual</h1>
+        <p class="text-[11px] text-slate-400">2 Manos • 10 Dedos • Audio Polifónico</p>
+      </div>
+
+      <button id="btnCamera" class="ml-1 px-3.5 py-1.5 rounded-xl text-xs md:text-sm font-semibold bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 shadow-lg shadow-sky-500/25 transition flex items-center gap-2 cursor-pointer">
+        <span id="cameraBtnDot" class="w-2 h-2 rounded-full bg-slate-950/70"></span>
+        <span id="cameraBtnText">Activar Cámara</span>
+      </button>
+    </div>
+
+    <!-- Indicador de estado de manos y dedos -->
+    <div class="flex items-center gap-2 text-xs">
+      <div class="px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 flex items-center gap-1.5">
+        <span class="text-slate-400">Manos:</span>
+        <span id="handsCountEl" class="font-bold text-cyan-400">0/2</span>
+      </div>
+      <div class="px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 flex items-center gap-1.5">
+        <span class="text-slate-400">Dedos activos:</span>
+        <span id="fingersCountEl" class="font-bold text-fuchsia-400">0</span>
+      </div>
+    </div>
+
+    <!-- Controles rápidos de instrumento, octava y ajustes -->
+    <div class="flex items-center gap-1.5 flex-wrap">
+      <select id="selectInstrument" class="px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-slate-100 outline-none focus:border-sky-400 cursor-pointer">
+        <option value="piano">🎹 Piano Clásico</option>
+        <option value="epiano">⚡ Piano Eléctrico</option>
+        <option value="synth">🎛️ Sintetizador</option>
+        <option value="marimba">🪵 Marimba</option>
+      </select>
+
+      <select id="selectOctave" class="px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-slate-100 outline-none focus:border-sky-400 cursor-pointer">
+        <option value="3">Octava 3</option>
+        <option value="4" selected>Octava 4</option>
+        <option value="5">Octava 5</option>
+      </select>
+
+      <button id="btnSustain" title="Pedal Sustain (o mantén Espacio)" class="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-medium text-slate-300 transition cursor-pointer">
+        Sustain: OFF
+      </button>
+
+      <button id="btnTogglePanel" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-medium text-white transition cursor-pointer flex items-center gap-1">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span class="hidden md:inline">Ajustes</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Display central superior: Notas activas, Acorde detectado y Modo Práctica -->
+  <div class="fixed top-16 sm:top-20 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 pointer-events-none w-full max-w-2xl px-4">
+    <!-- Notas y Acorde -->
+    <div class="flex items-center gap-3 px-4 py-2 rounded-2xl bg-slate-900/70 backdrop-blur-xl border border-white/10 shadow-xl">
+      <div class="flex items-center gap-1.5">
+        <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Notas:</span>
+        <span id="activeNotesDisplay" class="text-sm font-bold text-sky-300 min-w-[60px]">—</span>
+      </div>
+      <div class="h-4 w-px bg-white/15"></div>
+      <div class="flex items-center gap-1.5">
+        <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Acorde:</span>
+        <span id="chordDisplay" class="text-sm font-bold text-amber-300 min-w-[70px]">—</span>
+      </div>
+    </div>
+
+    <!-- Barra de Modo Práctica (visible solo cuando se selecciona una melodía) -->
+    <div id="practiceBanner" class="hidden pointer-events-auto flex items-center gap-3 px-4 py-2 rounded-2xl bg-amber-500/15 backdrop-blur-xl border border-amber-400/35 shadow-xl text-xs">
+      <span class="font-semibold text-amber-300" id="practiceSongTitle">Práctica</span>
+      <span class="text-slate-200">Siguiente: <strong id="practiceNextNote" class="text-amber-300 text-sm">Do4</strong></span>
+      <span class="text-slate-400" id="practiceProgress">0 / 14</span>
+      <button id="btnStopPractice" class="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer">Salir</button>
+    </div>
+  </div>
+
+  <!-- Panel Lateral Desplegable de Ajustes -->
+  <aside id="settingsPanel" class="fixed top-20 right-3 z-50 w-72 max-h-[calc(100vh-6rem)] overflow-y-auto rounded-2xl bg-slate-900/85 backdrop-blur-xl border border-white/15 shadow-2xl p-4 space-y-4 text-xs hidden">
+    <div class="flex items-center justify-between border-b border-white/10 pb-2">
+      <h2 class="font-semibold text-sm text-white">Configuración Avanzada</h2>
+      <button id="btnClosePanel" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+    </div>
+
+    <!-- Modo de activación -->
+    <div class="space-y-1.5">
+      <label class="text-slate-300 font-medium block">Modo de activación</label>
+      <div class="grid grid-cols-2 gap-1 bg-slate-950/70 p-1 rounded-xl border border-white/10">
+        <button data-trigger="direct" class="trigger-mode-btn py-1.5 rounded-lg font-medium bg-sky-500/20 text-sky-300 border border-sky-400/30 cursor-pointer">Toque Directo</button>
+        <button data-trigger="strike" class="trigger-mode-btn py-1.5 rounded-lg font-medium text-slate-400 hover:text-white border border-transparent cursor-pointer">Golpe (Vel.)</button>
+      </div>
+      <div id="strikeSensitivityBox" class="hidden pt-1">
+        <div class="flex justify-between text-[11px] mb-1">
+          <span class="text-slate-400">Sensibilidad de golpe</span>
+          <span id="strikeValLabel" class="text-sky-400 font-mono">0.018</span>
+        </div>
+        <input id="sliderStrike" type="range" min="0.006" max="0.045" step="0.002" value="0.018" class="w-full">
+      </div>
+    </div>
+
+    <!-- Vista de cámara y opacidad -->
+    <div class="space-y-1.5">
+      <label class="text-slate-300 font-medium block">Vista de cámara</label>
+      <div class="grid grid-cols-2 gap-1 bg-slate-950/70 p-1 rounded-xl border border-white/10">
+        <button data-cam="video" class="cam-mode-btn py-1.5 rounded-lg font-medium bg-sky-500/20 text-sky-300 border border-sky-400/30 cursor-pointer">Video Fondo</button>
+        <button data-cam="dark" class="cam-mode-btn py-1.5 rounded-lg font-medium text-slate-400 hover:text-white border border-transparent cursor-pointer">Solo Esqueleto</button>
+      </div>
+      <div class="pt-1">
+        <div class="flex justify-between text-[11px] mb-1">
+          <span class="text-slate-400">Opacidad de cámara</span>
+          <span id="camOpacityLabel" class="text-sky-400 font-mono">55%</span>
+        </div>
+        <input id="sliderCamOpacity" type="range" min="0.1" max="1" step="0.05" value="0.55" class="w-full">
+      </div>
+    </div>
+
+    <!-- Audio: Volumen y Reverb -->
+    <div class="space-y-2 border-t border-white/10 pt-3">
+      <div>
+        <div class="flex justify-between text-[11px] mb-1">
+          <span class="text-slate-300 font-medium">Volumen maestro</span>
+          <span id="volLabel" class="text-sky-400 font-mono">80%</span>
+        </div>
+        <input id="sliderVolume" type="range" min="0" max="1" step="0.05" value="0.8" class="w-full">
+      </div>
+      <div class="flex items-center justify-between">
+        <span class="text-slate-300 font-medium">Reverberación / Eco</span>
+        <input type="checkbox" id="toggleReverb" class="accent-sky-500 w-4 h-4 cursor-pointer" checked>
+      </div>
+    </div>
+
+    <!-- Visualización: Notación, Esqueleto, Etiquetas -->
+    <div class="space-y-2 border-t border-white/10 pt-3">
+      <div class="flex items-center justify-between">
+        <span class="text-slate-300 font-medium">Notación de teclas</span>
+        <select id="selectNotation" class="px-2 py-1 rounded-lg bg-slate-950 border border-white/15 text-xs text-slate-200 cursor-pointer">
+          <option value="latin" selected>Latina (Do, Re...)</option>
+          <option value="anglo">Anglo (C, D...)</option>
+          <option value="none">Ocultas</option>
+        </select>
+      </div>
+      <div class="flex items-center justify-between">
+        <span class="text-slate-300 font-medium">Mostrar esqueleto</span>
+        <input type="checkbox" id="toggleSkeleton" class="accent-sky-500 w-4 h-4 cursor-pointer" checked>
+      </div>
+      <div class="flex items-center justify-between">
+        <span class="text-slate-300 font-medium">Etiquetas de dedos</span>
+        <input type="checkbox" id="toggleFingerLabels" class="accent-sky-500 w-4 h-4 cursor-pointer" checked>
+      </div>
+    </div>
+
+    <!-- Modo Práctica -->
+    <div class="space-y-1.5 border-t border-white/10 pt-3">
+      <label class="text-amber-300 font-semibold block">🎵 Modo Práctica (Guiado)</label>
+      <div class="grid grid-cols-1 gap-1.5">
+        <button data-song="estrellita" class="practice-song-btn py-1.5 px-3 rounded-xl bg-white/5 hover:bg-amber-500/20 border border-white/10 hover:border-amber-400/40 text-left text-slate-200 transition cursor-pointer">⭐ Estrellita</button>
+        <button data-song="alegria" class="practice-song-btn py-1.5 px-3 rounded-xl bg-white/5 hover:bg-amber-500/20 border border-white/10 hover:border-amber-400/40 text-left text-slate-200 transition cursor-pointer">🎶 Himno a la Alegría</button>
+        <button data-song="cumple" class="practice-song-btn py-1.5 px-3 rounded-xl bg-white/5 hover:bg-amber-500/20 border border-white/10 hover:border-amber-400/40 text-left text-slate-200 transition cursor-pointer">🎂 Feliz Cumpleaños</button>
+      </div>
+    </div>
+
+    <!-- Leyenda de manos -->
+    <div class="flex items-center justify-between text-[11px] pt-2 border-t border-white/10 text-slate-400">
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span> Mano Izquierda</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-fuchsia-400"></span> Mano Derecha</span>
+    </div>
+  </aside>
+
+  <!-- Contenedor del Piano Virtual (2 Octavas: Do4 a Do6) -->
+  <section id="pianoWrapper" class="fixed bottom-4 sm:bottom-7 left-1/2 -translate-x-1/2 z-30 w-[96vw] max-w-6xl h-[36vh] min-h-[190px] max-h-[300px] p-2.5 sm:p-3.5 rounded-3xl bg-slate-900/60 backdrop-blur-md border border-white/15 shadow-[0_20px_60px_rgba(0,0,0,0.75)] flex flex-col">
+    <div id="pianoKeysContainer" class="relative w-full h-full flex select-none">
+      <!-- Las 25 teclas (15 blancas y 10 negras) se generan dinámicamente -->
+    </div>
+  </section>
+
+  <!-- Contenedor de notificaciones Toast -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    /**
+     * ============================================================================
+     * PIANO AÉREO GESTUAL - MediaPipe Hands (2 manos / 10 dedos) + Web Audio API
+     * ============================================================================
+     */
+
+    // --- 1. Constantes Musicales y de MediaPipe ---
+    const FINGERTIP_INDICES = [4, 8, 12, 16, 20];
+    const FINGER_NAMES = { 4: 'Pulgar', 8: 'Índice', 12: 'Medio', 16: 'Anular', 20: 'Meñique' };
+    const FINGER_SHORT = { 4: 'P', 8: 'I', 12: 'M', 16: 'A', 20: 'Me' };
+
+    const HAND_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 4],
+      [0, 5], [5, 6], [6, 7], [7, 8],
+      [5, 9], [9, 10], [10, 11], [11, 12],
+      [9, 13], [13, 14], [14, 15], [15, 16],
+      [13, 17], [17, 18], [18, 19], [19, 20],
+      [0, 17]
+    ];
+
+    const NOTE_NAMES_ANGLO = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const NOTE_NAMES_LATIN = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
+
+    // Melodías para el Modo Práctica (offsets en semitonos desde la nota base del piano)
+    const PRACTICE_SONGS = {
+      estrellita: {
+        title: '⭐ Estrellita',
+        notes: [0, 0, 7, 7, 9, 9, 7, 5, 5, 4, 4, 2, 2, 0]
+      },
+      alegria: {
+        title: '🎶 Himno a la Alegría',
+        notes: [4, 4, 5, 7, 7, 5, 4, 2, 0, 0, 2, 4, 4, 2, 2]
+      },
+      cumple: {
+        title: '🎂 Feliz Cumpleaños',
+        notes: [0, 0, 2, 0, 5, 4, 0, 0, 2, 0, 7, 5]
+      }
+    };
+
+    // --- 2. Referencias al DOM ---
+    const videoEl = document.getElementById('webcamVideo');
+    const cameraCanvas = document.getElementById('cameraCanvas');
+    const cameraCtx = cameraCanvas.getContext('2d');
+    const fxCanvas = document.getElementById('fxCanvas');
+    const fxCtx = fxCanvas.getContext('2d');
+    const handsCanvas = document.getElementById('handsOverlayCanvas');
+    const handsCtx = handsCanvas.getContext('2d');
+
+    const pianoKeysContainer = document.getElementById('pianoKeysContainer');
+    const btnCamera = document.getElementById('btnCamera');
+    const cameraBtnText = document.getElementById('cameraBtnText');
+    const cameraBtnDot = document.getElementById('cameraBtnDot');
+    const handsCountEl = document.getElementById('handsCountEl');
+    const fingersCountEl = document.getElementById('fingersCountEl');
+    const activeNotesDisplay = document.getElementById('activeNotesDisplay');
+    const chordDisplay = document.getElementById('chordDisplay');
+
+    const selectInstrument = document.getElementById('selectInstrument');
+    const selectOctave = document.getElementById('selectOctave');
+    const btnSustain = document.getElementById('btnSustain');
+    const btnTogglePanel = document.getElementById('btnTogglePanel');
+    const btnClosePanel = document.getElementById('btnClosePanel');
+    const settingsPanel = document.getElementById('settingsPanel');
+
+    const triggerModeBtns = document.querySelectorAll('.trigger-mode-btn');
+    const strikeSensitivityBox = document.getElementById('strikeSensitivityBox');
+    const sliderStrike = document.getElementById('sliderStrike');
+    const strikeValLabel = document.getElementById('strikeValLabel');
+
+    const camModeBtns = document.querySelectorAll('.cam-mode-btn');
+    const sliderCamOpacity = document.getElementById('sliderCamOpacity');
+    const camOpacityLabel = document.getElementById('camOpacityLabel');
+
+    const sliderVolume = document.getElementById('sliderVolume');
+    const volLabel = document.getElementById('volLabel');
+    const toggleReverb = document.getElementById('toggleReverb');
+    const selectNotation = document.getElementById('selectNotation');
+    const toggleSkeleton = document.getElementById('toggleSkeleton');
+    const toggleFingerLabels = document.getElementById('toggleFingerLabels');
+
+    const practiceBanner = document.getElementById('practiceBanner');
+    const practiceSongTitle = document.getElementById('practiceSongTitle');
+    const practiceNextNote = document.getElementById('practiceNextNote');
+    const practiceProgress = document.getElementById('practiceProgress');
+    const btnStopPractice = document.getElementById('btnStopPractice');
+    const practiceSongBtns = document.querySelectorAll('.practice-song-btn');
+    const toastContainer = document.getElementById('toastContainer');
+
+    // --- 3. Estado Global ---
+    const state = {
+      cameraActive: false,
+      baseOctave: 4,
+      instrument: 'piano', // piano | epiano | synth | marimba
+      notation: 'latin',   // latin | anglo | none
+      triggerMode: 'direct', // direct | strike
+      strikeThreshold: 0.018,
+      camView: 'video',    // video | dark
+      camOpacity: 0.55,
+      volume: 0.8,
+      sustain: false,
+      spaceSustain: false,
+      reverb: true,
+      showSkeleton: true,
+      showFingerLabels: true,
+
+      // Teclas generadas (25 teclas: 2 octavas completas)
+      keys: [],
+      // Mapa de teclas activas: midi -> { sources: Set<string>, voice: Object }
+      activeKeys: new Map(),
+
+      // Seguimiento suavizado de cada dedo: fingerKey -> { x, y, prevY, currentMidi, lastTriggerTime }
+      fingerTrackers: new Map(),
+
+      // Modo práctica
+      practice: {
+        active: false,
+        songKey: null,
+        step: 0,
+      },
+
+      // Partículas visuales
+      particles: [],
+    };
+
+    // --- 4. Notificaciones Toast ---
+    function showToast(msg, type = 'info') {
+      const el = document.createElement('div');
+      const styles = {
+        info: 'bg-slate-900/90 border-sky-500/40 text-sky-100',
+        success: 'bg-slate-900/90 border-emerald-500/40 text-emerald-100',
+        error: 'bg-rose-950/90 border-rose-500/50 text-rose-100',
+      };
+      el.className = `px-4 py-2.5 rounded-xl border backdrop-blur-md shadow-xl text-xs sm:text-sm font-medium transition-all duration-300 translate-y-3 opacity-0 ${styles[type] || styles.info}`;
+      el.textContent = msg;
+      toastContainer.appendChild(el);
+      requestAnimationFrame(() => el.classList.remove('translate-y-3', 'opacity-0'));
+      setTimeout(() => {
+        el.classList.add('translate-y-3', 'opacity-0');
+        setTimeout(() => el.remove(), 300);
+      }, 3500);
+    }
+
+    // --- 5. Motor de Audio Polifónico (Web Audio API) ---
+    let audioCtx = null;
+    let masterGain = null;
+    let compressor = null;
+    let reverbNode = null;
+    let reverbWetGain = null;
+
+    function initAudioEngine() {
+      if (audioCtx) {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return;
+      }
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+
+      audioCtx = new AudioContextClass();
+
+      // Compresor para evitar distorsión al tocar acordes con los 10 dedos
+      compressor = audioCtx.createDynamicsCompressor();
+      compressor.threshold.setValueAtTime(-16, audioCtx.currentTime);
+      compressor.knee.setValueAtTime(24, audioCtx.currentTime);
+      compressor.ratio.setValueAtTime(8, audioCtx.currentTime);
+      compressor.attack.setValueAtTime(0.003, audioCtx.currentTime);
+      compressor.release.setValueAtTime(0.2, audioCtx.currentTime);
+
+      masterGain = audioCtx.createGain();
+      masterGain.gain.setValueAtTime(state.volume, audioCtx.currentTime);
+
+      // Reverberación algorítmica ligera con ConvolverNode
+      reverbNode = audioCtx.createConvolver();
+      const rate = audioCtx.sampleRate;
+      const length = rate * 1.4;
+      const impulse = audioCtx.createBuffer(2, length, rate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = impulse.getChannelData(ch);
+        for (let i = 0; i < length; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 2.6);
+        }
+      }
+      reverbNode.buffer = impulse;
+
+      reverbWetGain = audioCtx.createGain();
+      reverbWetGain.gain.setValueAtTime(state.reverb ? 0.24 : 0, audioCtx.currentTime);
+
+      // Ruteo: voices -> compressor -> masterGain -> destination (+ reverb paralelo)
+      compressor.connect(masterGain);
+      compressor.connect(reverbNode);
+      reverbNode.connect(reverbWetGain);
+      reverbWetGain.connect(masterGain);
+      masterGain.connect(audioCtx.destination);
+    }
+
+    function midiToFreq(midi) {
+      return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    function createVoice(midi) {
+      initAudioEngine();
+      if (!audioCtx) return null;
+
+      const now = audioCtx.currentTime;
+      const freq = midiToFreq(midi);
+      const voiceGain = audioCtx.createGain();
+      const oscs = [];
+
+      if (state.instrument === 'piano') {
+        // Piano clásico: fundamental + armónicos suaves con filtro paso bajo
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(Math.min(freq * 6, 6500), now);
+        filter.frequency.exponentialRampToValueAtTime(Math.max(freq * 1.8, 600), now + 1.2);
+
+        const harmonics = [
+          { mult: 1, type: 'triangle', gain: 0.65 },
+          { mult: 2, type: 'sine', gain: 0.25 },
+          { mult: 3, type: 'sine', gain: 0.10 },
+        ];
+        harmonics.forEach(h => {
+          const osc = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          osc.type = h.type;
+          osc.frequency.setValueAtTime(freq * h.mult, now);
+          g.gain.setValueAtTime(h.gain, now);
+          osc.connect(g);
+          g.connect(filter);
+          osc.start(now);
+          oscs.push(osc);
+        });
+
+        filter.connect(voiceGain);
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(0.42, now + 0.012);
+        voiceGain.gain.exponentialRampToValueAtTime(0.18, now + 0.35);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + 3.2);
+      } else if (state.instrument === 'epiano') {
+        // Piano Eléctrico (Rhodes-like): seno cálido + timbre brillante
+        const osc1 = audioCtx.createOscillator();
+        const osc2 = audioCtx.createOscillator();
+        const g2 = audioCtx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(freq, now);
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(freq * 4, now);
+
+        g2.gain.setValueAtTime(0.16, now);
+        g2.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+
+        osc1.connect(voiceGain);
+        osc2.connect(g2);
+        g2.connect(voiceGain);
+        osc1.start(now);
+        osc2.start(now);
+        oscs.push(osc1, osc2);
+
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(0.4, now + 0.01);
+        voiceGain.gain.exponentialRampToValueAtTime(0.22, now + 0.4);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + 3.5);
+      } else if (state.instrument === 'synth') {
+        // Sintetizador analógico ligeramente desafinado
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(2200, now);
+        filter.Q.setValueAtTime(2.5, now);
+
+        [-6, 6].forEach(detune => {
+          const osc = audioCtx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq, now);
+          osc.detune.setValueAtTime(detune, now);
+          osc.connect(filter);
+          osc.start(now);
+          oscs.push(osc);
+        });
+
+        filter.connect(voiceGain);
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(0.24, now + 0.03);
+        voiceGain.gain.exponentialRampToValueAtTime(0.18, now + 0.3);
+      } else if (state.instrument === 'marimba') {
+        // Marimba percusiva
+        const osc1 = audioCtx.createOscillator();
+        const osc2 = audioCtx.createOscillator();
+        const g2 = audioCtx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(freq, now);
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(freq * 4, now);
+        g2.gain.setValueAtTime(0.22, now);
+        g2.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+
+        osc1.connect(voiceGain);
+        osc2.connect(g2);
+        g2.connect(voiceGain);
+        osc1.start(now);
+        osc2.start(now);
+        oscs.push(osc1, osc2);
+
+        voiceGain.gain.setValueAtTime(0.001, now);
+        voiceGain.gain.linearRampToValueAtTime(0.48, now + 0.006);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+      }
+
+      voiceGain.connect(compressor);
+
+      return {
+        oscs,
+        gain: voiceGain,
+        released: false,
+      };
+    }
+
+    function releaseVoice(voice) {
+      if (!voice || voice.released || !audioCtx) return;
+      voice.released = true;
+      const now = audioCtx.currentTime;
+      const releaseTime = (state.sustain || state.spaceSustain) ? 1.4 : 0.22;
+      try {
+        voice.gain.gain.cancelScheduledValues(now);
+        voice.gain.gain.setValueAtTime(Math.max(voice.gain.gain.value, 0.001), now);
+        voice.gain.gain.exponentialRampToValueAtTime(0.0008, now + releaseTime);
+        voice.oscs.forEach(o => o.stop(now + releaseTime + 0.05));
+      } catch (e) {}
+    }
+
+    // --- 6. Construcción del Teclado de Piano (2 Octavas: 25 teclas) ---
+    function getNoteLabel(midi) {
+      const noteIdx = midi % 12;
+      const octave = Math.floor(midi / 12) - 1;
+      if (state.notation === 'latin') return `${NOTE_NAMES_LATIN[noteIdx]}${octave}`;
+      if (state.notation === 'anglo') return `${NOTE_NAMES_ANGLO[noteIdx]}${octave}`;
+      return '';
+    }
+
+    function buildPiano() {
+      pianoKeysContainer.innerHTML = '';
+      state.keys = [];
+      state.activeKeys.clear();
+
+      const startMidi = (state.baseOctave + 1) * 12; // Do4 = 60
+      const totalSemitones = 25; // Do4 a Do6 inclusive (15 blancas, 10 negras)
+
+      const whiteKeys = [];
+      const blackKeys = [];
+
+      for (let i = 0; i < totalSemitones; i++) {
+        const midi = startMidi + i;
+        const noteInOctave = midi % 12;
+        const isBlack = [1, 3, 6, 8, 10].includes(noteInOctave);
+        const keyObj = {
+          midi,
+          semitoneOffset: i,
+          isBlack,
+          el: null,
+          rect: null,
+        };
+        state.keys.push(keyObj);
+        if (isBlack) blackKeys.push(keyObj);
+        else whiteKeys.push(keyObj);
+      }
+
+      const whiteWidthPct = 100 / whiteKeys.length;
+
+      // Renderizar teclas blancas
+      whiteKeys.forEach((k, idx) => {
+        const el = document.createElement('div');
+        el.dataset.midi = k.midi;
+        el.className = 'piano-white-key relative flex-1 h-full flex flex-col justify-end items-center pb-2.5 cursor-pointer z-10';
+        el.innerHTML = `<span class="key-label text-[10px] sm:text-xs font-semibold text-slate-600 pointer-events-none">${getNoteLabel(k.midi)}</span>`;
+        k.el = el;
+        k.whiteIndex = idx;
+        attachPointerEventsToKey(el, k.midi);
+        pianoKeysContainer.appendChild(el);
+      });
+
+      // Renderizar teclas negras posicionadas sobre las blancas
+      let currentWhiteIdx = 0;
+      state.keys.forEach(k => {
+        if (!k.isBlack) {
+          currentWhiteIdx++;
+        } else {
+          const el = document.createElement('div');
+          el.dataset.midi = k.midi;
+          const leftPct = (currentWhiteIdx * whiteWidthPct) - (whiteWidthPct * 0.32);
+          el.style.left = `${leftPct}%`;
+          el.style.width = `${whiteWidthPct * 0.64}%`;
+          el.className = 'piano-black-key absolute top-0 h-[60%] flex flex-col justify-end items-center pb-2 cursor-pointer z-20';
+          el.innerHTML = `<span class="key-label text-[9px] font-medium text-slate-300 pointer-events-none">${getNoteLabel(k.midi)}</span>`;
+          k.el = el;
+          attachPointerEventsToKey(el, k.midi);
+          pianoKeysContainer.appendChild(el);
+        }
+      });
+
+      updateKeyRects();
+      updatePracticeHighlight();
+    }
+
+    function updateKeyLabels() {
+      state.keys.forEach(k => {
+        const span = k.el.querySelector('.key-label');
+        if (span) span.textContent = getNoteLabel(k.midi);
+      });
+      if (state.practice.active) updatePracticeUI();
+    }
+
+    function updateKeyRects() {
+      state.keys.forEach(k => {
+        if (k.el) k.rect = k.el.getBoundingClientRect();
+      });
+    }
+
+    function attachPointerEventsToKey(el, midi) {
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        el.setPointerCapture(e.pointerId);
+        pressKey(midi, `mouse-${e.pointerId}`, 'mouse');
+      });
+      const upHandler = (e) => {
+        releaseKey(midi, `mouse-${e.pointerId}`);
+      };
+      el.addEventListener('pointerup', upHandler);
+      el.addEventListener('pointercancel', upHandler);
+    }
+
+    // --- 7. Activación de Teclas, Partículas y Detector de Acordes ---
+    function pressKey(midi, sourceId, handType = 'mouse') {
+      let entry = state.activeKeys.get(midi);
+      if (!entry) {
+        const voice = createVoice(midi);
+        entry = { sources: new Set([sourceId]), handType, voice };
+        state.activeKeys.set(midi, entry);
+        applyKeyVisual(midi, handType, true);
+        spawnKeyParticles(midi, handType);
+        checkPracticeProgress(midi);
+      } else {
+        entry.sources.add(sourceId);
+      }
+      updateNotesAndChordDisplay();
+    }
+
+    function releaseKey(midi, sourceId) {
+      const entry = state.activeKeys.get(midi);
+      if (!entry) return;
+      entry.sources.delete(sourceId);
+      if (entry.sources.size === 0) {
+        releaseVoice(entry.voice);
+        state.activeKeys.delete(midi);
+        applyKeyVisual(midi, entry.handType, false);
+        updateNotesAndChordDisplay();
+      }
+    }
+
+    function applyKeyVisual(midi, handType, isActive) {
+      const k = state.keys.find(item => item.midi === midi);
+      if (!k || !k.el) return;
+      k.el.classList.remove('key-active-left', 'key-active-right', 'key-active-mouse');
+      if (isActive) {
+        k.el.classList.add(`key-active-${handType}`);
+      }
+    }
+
+    function updateNotesAndChordDisplay() {
+      const activeMidis = Array.from(state.activeKeys.keys()).sort((a, b) => a - b);
+      if (activeMidis.length === 0) {
+        activeNotesDisplay.textContent = '—';
+        chordDisplay.textContent = '—';
+        return;
+      }
+
+      const names = activeMidis.map(m => {
+        const idx = m % 12;
+        return state.notation === 'anglo' ? NOTE_NAMES_ANGLO[idx] : NOTE_NAMES_LATIN[idx];
+      });
+      activeNotesDisplay.textContent = names.join(' · ');
+      chordDisplay.textContent = detectChord(activeMidis);
+    }
+
+    function detectChord(midis) {
+      if (midis.length < 2) return '—';
+      const pitchClasses = [...new Set(midis.map(m => m % 12))].sort((a, b) => a - b);
+      if (pitchClasses.length < 3) return 'Intervalo';
+
+      const chordPatterns = [
+        { intervals: [0, 4, 7], name: 'Mayor' },
+        { intervals: [0, 3, 7], name: 'Menor' },
+        { intervals: [0, 3, 6], name: 'Disminuido' },
+        { intervals: [0, 4, 8], name: 'Aumentado' },
+        { intervals: [0, 4, 7, 10], name: '7' },
+        { intervals: [0, 4, 7, 11], name: 'Maj7' },
+        { intervals: [0, 3, 7, 10], name: 'm7' },
+      ];
+
+      for (const root of pitchClasses) {
+        const normalized = pitchClasses.map(pc => (pc - root + 12) % 12).sort((a, b) => a - b);
+        for (const pattern of chordPatterns) {
+          if (pattern.intervals.length === normalized.length &&
+              pattern.intervals.every((val, i) => val === normalized[i])) {
+            const rootName = state.notation === 'anglo' ? NOTE_NAMES_ANGLO[root] : NOTE_NAMES_LATIN[root];
+            return `${rootName} ${pattern.name}`;
+          }
+        }
+      }
+      return 'Acorde';
+    }
+
+    // --- 8. Modo Práctica ---
+    function startPractice(songKey) {
+      const song = PRACTICE_SONGS[songKey];
+      if (!song) return;
+      state.practice.active = true;
+      state.practice.songKey = songKey;
+      state.practice.step = 0;
+      practiceBanner.classList.remove('hidden');
+      settingsPanel.classList.add('hidden');
+      updatePracticeUI();
+      updatePracticeHighlight();
+      showToast(`Modo Práctica: ${song.title}`, 'info');
+    }
+
+    function stopPractice() {
+      state.practice.active = false;
+      state.practice.songKey = null;
+      practiceBanner.classList.add('hidden');
+      updatePracticeHighlight();
+    }
+
+    function getPracticeTargetMidi() {
+      if (!state.practice.active) return null;
+      const song = PRACTICE_SONGS[state.practice.songKey];
+      const offset = song.notes[state.practice.step];
+      return (state.baseOctave + 1) * 12 + offset;
+    }
+
+    function updatePracticeUI() {
+      if (!state.practice.active) return;
+      const song = PRACTICE_SONGS[state.practice.songKey];
+      const targetMidi = getPracticeTargetMidi();
+      practiceSongTitle.textContent = song.title;
+      practiceNextNote.textContent = getNoteLabel(targetMidi) || NOTE_NAMES_LATIN[targetMidi % 12];
+      practiceProgress.textContent = `${state.practice.step} / ${song.notes.length}`;
+    }
+
+    function updatePracticeHighlight() {
+      state.keys.forEach(k => k.el.classList.remove('key-practice-target'));
+      if (!state.practice.active) return;
+      const targetMidi = getPracticeTargetMidi();
+      const targetKey = state.keys.find(k => k.midi === targetMidi);
+      if (targetKey && targetKey.el) {
+        targetKey.el.classList.add('key-practice-target');
+      }
+    }
+
+    function checkPracticeProgress(playedMidi) {
+      if (!state.practice.active) return;
+      const targetMidi = getPracticeTargetMidi();
+      if (playedMidi === targetMidi) {
+        const song = PRACTICE_SONGS[state.practice.songKey];
+        state.practice.step++;
+        if (state.practice.step >= song.notes.length) {
+          showToast(`¡Excelente! Completaste ${song.title} 🎉`, 'success');
+          state.practice.step = 0;
+        }
+        updatePracticeUI();
+        updatePracticeHighlight();
+      }
+    }
+
+    // --- 9. Efectos Visuales de Partículas Musicales ---
+    const MUSICAL_SYMBOLS = ['♪', '♫', '♩', '✦'];
+
+    function spawnKeyParticles(midi, handType) {
+      const k = state.keys.find(item => item.midi === midi);
+      if (!k || !k.rect) return;
+      const cx = k.rect.left + k.rect.width / 2;
+      const cy = k.rect.top + 10;
+      const color = handType === 'left' ? '#22d3ee' : handType === 'right' ? '#e879f9' : '#34d399';
+
+      for (let i = 0; i < 6; i++) {
+        state.particles.push({
+          x: cx + (Math.random() - 0.5) * k.rect.width * 0.6,
+          y: cy,
+          vx: (Math.random() - 0.5) * 1.8,
+          vy: -(1.8 + Math.random() * 2.4),
+          alpha: 1,
+          size: 13 + Math.random() * 10,
+          symbol: MUSICAL_SYMBOLS[Math.floor(Math.random() * MUSICAL_SYMBOLS.length)],
+          color,
+        });
+      }
+    }
+
+    function animateParticles() {
+      if (fxCanvas.width !== window.innerWidth || fxCanvas.height !== window.innerHeight) {
+        fxCanvas.width = window.innerWidth;
+        fxCanvas.height = window.innerHeight;
+      }
+      fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const p = state.particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.alpha -= 0.018;
+        if (p.alpha <= 0) {
+          state.particles.splice(i, 1);
+          continue;
+        }
+        fxCtx.save();
+        fxCtx.globalAlpha = p.alpha;
+        fxCtx.fillStyle = p.color;
+        fxCtx.font = `bold ${p.size}px Inter, sans-serif`;
+        fxCtx.shadowColor = p.color;
+        fxCtx.shadowBlur = 12;
+        fxCtx.fillText(p.symbol, p.x, p.y);
+        fxCtx.restore();
+      }
+      requestAnimationFrame(animateParticles);
+    }
+
+    // --- 10. Detección de Colisión Dedo-Tecla ---
+    function findKeyAtPoint(x, y) {
+      // Priorizar teclas negras porque están encima de las blancas
+      for (const k of state.keys) {
+        if (k.isBlack && k.rect) {
+          if (x >= k.rect.left && x <= k.rect.right && y >= k.rect.top && y <= k.rect.bottom) {
+            return k;
+          }
+        }
+      }
+      for (const k of state.keys) {
+        if (!k.isBlack && k.rect) {
+          if (x >= k.rect.left && x <= k.rect.right && y >= k.rect.top && y <= k.rect.bottom) {
+            return k;
+          }
+        }
+      }
+      return null;
+    }
+
+    // --- 11. MediaPipe Hands (2 Manos, 10 Dedos) ---
+    let handsInstance = null;
+    let cameraInstance = null;
+
+    function onHandsResults(results) {
+      if (!state.cameraActive) return;
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      if (cameraCanvas.width !== w || cameraCanvas.height !== h) {
+        cameraCanvas.width = w;
+        cameraCanvas.height = h;
+      }
+      if (handsCanvas.width !== w || handsCanvas.height !== h) {
+        handsCanvas.width = w;
+        handsCanvas.height = h;
+      }
+
+      // 1. Dibujar video en espejo si está habilitado
+      cameraCtx.clearRect(0, 0, w, h);
+      if (state.camView === 'video') {
+        cameraCtx.save();
+        cameraCtx.translate(w, 0);
+        cameraCtx.scale(-1, 1);
+        cameraCtx.drawImage(results.image, 0, 0, w, h);
+        cameraCtx.restore();
+      }
+
+      // 2. Limpiar overlay de manos
+      handsCtx.clearRect(0, 0, w, h);
+
+      const multiLandmarks = results.multiHandLandmarks || [];
+      const multiHandedness = results.multiHandedness || [];
+      handsCountEl.textContent = `${multiLandmarks.length}/2`;
+
+      const seenFingerKeys = new Set();
+      const now = performance.now();
+      let activeFingersCount = 0;
+
+      multiLandmarks.forEach((landmarks, handIdx) => {
+        // MediaPipe reporta la lateralidad desde la cámara sin espejo; en espejo invertimos para coincidir con el usuario
+        const rawLabel = (multiHandedness[handIdx] && multiHandedness[handIdx].label) || (handIdx === 0 ? 'Right' : 'Left');
+        const handType = rawLabel === 'Left' ? 'right' : 'left';
+        const colorHex = handType === 'left' ? '#22d3ee' : '#e879f9';
+
+        // Dibujar esqueleto de la mano
+        if (state.showSkeleton) {
+          handsCtx.save();
+          handsCtx.strokeStyle = colorHex;
+          handsCtx.globalAlpha = 0.55;
+          handsCtx.lineWidth = 2.5;
+          handsCtx.lineCap = 'round';
+          HAND_CONNECTIONS.forEach(([a, b]) => {
+            const p1 = landmarks[a];
+            const p2 = landmarks[b];
+            handsCtx.beginPath();
+            handsCtx.moveTo((1 - p1.x) * w, p1.y * h);
+            handsCtx.lineTo((1 - p2.x) * w, p2.y * h);
+            handsCtx.stroke();
+          });
+          handsCtx.restore();
+        }
+
+        // Procesar las 5 puntas de los dedos
+        FINGERTIP_INDICES.forEach(tipIdx => {
+          const lm = landmarks[tipIdx];
+          const fingerKey = `${handType}-${handIdx}-${tipIdx}`;
+          seenFingerKeys.add(fingerKey);
+
+          const rawX = (1 - lm.x) * w;
+          const rawY = lm.y * h;
+
+          let tracker = state.fingerTrackers.get(fingerKey);
+          if (!tracker) {
+            tracker = {
+              x: rawX,
+              y: rawY,
+              prevNormY: lm.y,
+              currentMidi: null,
+              lastTriggerTime: 0,
+              handType,
+            };
+            state.fingerTrackers.set(fingerKey, tracker);
+          } else {
+            // Suavizado ligero EMA (rápida respuesta para tocar piano)
+            const alpha = 0.52;
+            tracker.x += (rawX - tracker.x) * alpha;
+            tracker.y += (rawY - tracker.y) * alpha;
+          }
+
+          const dyNorm = lm.y - tracker.prevNormY;
+          tracker.prevNormY = lm.y;
+
+          const hitKey = findKeyAtPoint(tracker.x, tracker.y);
+          const isPressing = hitKey !== null;
+
+          if (state.triggerMode === 'direct') {
+            // Modo Toque Directo
+            if (hitKey) {
+              if (tracker.currentMidi !== hitKey.midi) {
+                if (tracker.currentMidi !== null) {
+                  releaseKey(tracker.currentMidi, fingerKey);
+                }
+                if (now - tracker.lastTriggerTime > 90) {
+                  pressKey(hitKey.midi, fingerKey, handType);
+                  tracker.currentMidi = hitKey.midi;
+                  tracker.lastTriggerTime = now;
+                }
+              }
+            } else if (tracker.currentMidi !== null) {
+              releaseKey(tracker.currentMidi, fingerKey);
+              tracker.currentMidi = null;
+            }
+          } else {
+            // Modo Golpe (Velocidad descendente en Y)
+            if (hitKey) {
+              if (dyNorm > state.strikeThreshold && (now - tracker.lastTriggerTime > 160)) {
+                if (tracker.currentMidi !== null) {
+                  releaseKey(tracker.currentMidi, fingerKey);
+                }
+                pressKey(hitKey.midi, fingerKey, handType);
+                tracker.currentMidi = hitKey.midi;
+                tracker.lastTriggerTime = now;
+              }
+            } else if (tracker.currentMidi !== null) {
+              releaseKey(tracker.currentMidi, fingerKey);
+              tracker.currentMidi = null;
+            }
+          }
+
+          if (tracker.currentMidi !== null) activeFingersCount++;
+
+          // Dibujar indicador visual en la punta de cada dedo
+          handsCtx.save();
+          handsCtx.beginPath();
+          handsCtx.arc(tracker.x, tracker.y, isPressing ? 11 : 8, 0, Math.PI * 2);
+          handsCtx.fillStyle = colorHex;
+          handsCtx.shadowColor = colorHex;
+          handsCtx.shadowBlur = isPressing ? 18 : 10;
+          handsCtx.fill();
+
+          handsCtx.beginPath();
+          handsCtx.arc(tracker.x, tracker.y, 3.5, 0, Math.PI * 2);
+          handsCtx.fillStyle = '#ffffff';
+          handsCtx.fill();
+
+          if (state.showFingerLabels) {
+            handsCtx.font = '700 10px Inter, sans-serif';
+            handsCtx.fillStyle = '#ffffff';
+            handsCtx.textAlign = 'center';
+            handsCtx.fillText(FINGER_SHORT[tipIdx], tracker.x, tracker.y - 14);
+          }
+          handsCtx.restore();
+        });
+      });
+
+      // Liberar dedos que desaparecieron de la cámara
+      for (const [fingerKey, tracker] of state.fingerTrackers.entries()) {
+        if (!seenFingerKeys.has(fingerKey)) {
+          if (tracker.currentMidi !== null) {
+            releaseKey(tracker.currentMidi, fingerKey);
+          }
+          state.fingerTrackers.delete(fingerKey);
+        }
+      }
+
+      fingersCountEl.textContent = activeFingersCount;
+    }
+
+    async function startCamera() {
+      try {
+        initAudioEngine();
+        btnCamera.disabled = true;
+        cameraBtnText.textContent = 'Cargando IA...';
+
+        if (!handsInstance) {
+          handsInstance = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
+          });
+          handsInstance.setOptions({
+            maxNumHands: 2,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.65,
+            minTrackingConfidence: 0.6,
+          });
+          handsInstance.onResults(onHandsResults);
+        }
+
+        cameraInstance = new Camera(videoEl, {
+          onFrame: async () => {
+            if (state.cameraActive && handsInstance) {
+              await handsInstance.send({ image: videoEl });
+            }
+          },
+          width: 640,
+          height: 480,
+        });
+
+        await cameraInstance.start();
+
+        state.cameraActive = true;
+        btnCamera.disabled = false;
+        btnCamera.classList.remove('bg-sky-500', 'hover:bg-sky-400', 'text-slate-950');
+        btnCamera.classList.add('bg-rose-500', 'hover:bg-rose-400', 'text-white');
+        cameraBtnDot.className = 'w-2 h-2 rounded-full bg-white animate-pulse';
+        cameraBtnText.textContent = 'Detener Cámara';
+        cameraCanvas.style.opacity = state.camView === 'video' ? state.camOpacity : 0;
+
+        showToast('Cámara activa. Coloca tus manos sobre las teclas para tocar.', 'success');
+      } catch (err) {
+        console.error(err);
+        state.cameraActive = false;
+        btnCamera.disabled = false;
+        cameraBtnText.textContent = 'Activar Cámara';
+        let msg = 'No se pudo acceder a la cámara.';
+        if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+          msg = 'Permiso de cámara denegado. Habilítalo en tu navegador.';
+        }
+        showToast(msg, 'error');
+      }
+    }
+
+    function stopCamera() {
+      state.cameraActive = false;
+      if (cameraInstance) {
+        try { cameraInstance.stop(); } catch (e) {}
+        cameraInstance = null;
+      }
+      if (videoEl.srcObject) {
+        videoEl.srcObject.getTracks().forEach(t => t.stop());
+        videoEl.srcObject = null;
+      }
+      // Liberar todas las teclas activas por dedos
+      for (const [fingerKey, tracker] of state.fingerTrackers.entries()) {
+        if (tracker.currentMidi !== null) releaseKey(tracker.currentMidi, fingerKey);
+      }
+      state.fingerTrackers.clear();
+      cameraCtx.clearRect(0, 0, cameraCanvas.width, cameraCanvas.height);
+      handsCtx.clearRect(0, 0, handsCanvas.width, handsCanvas.height);
+      handsCountEl.textContent = '0/2';
+      fingersCountEl.textContent = '0';
+
+      btnCamera.classList.remove('bg-rose-500', 'hover:bg-rose-400', 'text-white');
+      btnCamera.classList.add('bg-sky-500', 'hover:bg-sky-400', 'text-slate-950');
+      cameraBtnDot.className = 'w-2 h-2 rounded-full bg-slate-950/70';
+      cameraBtnText.textContent = 'Activar Cámara';
+      showToast('Cámara detenida.', 'info');
+    }
+
+    // --- 12. Eventos de Interfaz ---
+    btnCamera.addEventListener('click', () => {
+      if (state.cameraActive) stopCamera();
+      else startCamera();
+    });
+
+    selectInstrument.addEventListener('change', (e) => {
+      state.instrument = e.target.value;
+      initAudioEngine();
+    });
+
+    selectOctave.addEventListener('change', (e) => {
+      state.baseOctave = parseInt(e.target.value, 10);
+      buildPiano();
+    });
+
+    function updateSustainUI() {
+      const on = state.sustain || state.spaceSustain;
+      btnSustain.textContent = `Sustain: ${on ? 'ON' : 'OFF'}`;
+      btnSustain.className = on
+        ? 'px-2.5 py-1.5 rounded-xl bg-emerald-500/25 border border-emerald-400/50 text-xs font-semibold text-emerald-300 transition cursor-pointer'
+        : 'px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-medium text-slate-300 transition cursor-pointer';
+    }
+
+    btnSustain.addEventListener('click', () => {
+      state.sustain = !state.sustain;
+      updateSustainUI();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        state.spaceSustain = true;
+        updateSustainUI();
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Space') {
+        state.spaceSustain = false;
+        updateSustainUI();
+      }
+    });
+
+    btnTogglePanel.addEventListener('click', () => settingsPanel.classList.toggle('hidden'));
+    btnClosePanel.addEventListener('click', () => settingsPanel.classList.add('hidden'));
+
+    triggerModeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.triggerMode = btn.dataset.trigger;
+        triggerModeBtns.forEach(b => {
+          const active = b.dataset.trigger === state.triggerMode;
+          b.className = active
+            ? 'trigger-mode-btn py-1.5 rounded-lg font-medium bg-sky-500/20 text-sky-300 border border-sky-400/30 cursor-pointer'
+            : 'trigger-mode-btn py-1.5 rounded-lg font-medium text-slate-400 hover:text-white border border-transparent cursor-pointer';
+        });
+        strikeSensitivityBox.classList.toggle('hidden', state.triggerMode !== 'strike');
+      });
+    });
+
+    sliderStrike.addEventListener('input', (e) => {
+      state.strikeThreshold = parseFloat(e.target.value);
+      strikeValLabel.textContent = state.strikeThreshold.toFixed(3);
+    });
+
+    camModeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.camView = btn.dataset.cam;
+        camModeBtns.forEach(b => {
+          const active = b.dataset.cam === state.camView;
+          b.className = active
+            ? 'cam-mode-btn py-1.5 rounded-lg font-medium bg-sky-500/20 text-sky-300 border border-sky-400/30 cursor-pointer'
+            : 'cam-mode-btn py-1.5 rounded-lg font-medium text-slate-400 hover:text-white border border-transparent cursor-pointer';
+        });
+        cameraCanvas.style.opacity = state.camView === 'video' ? state.camOpacity : 0;
+      });
+    });
+
+    sliderCamOpacity.addEventListener('input', (e) => {
+      state.camOpacity = parseFloat(e.target.value);
+      camOpacityLabel.textContent = `${Math.round(state.camOpacity * 100)}%`;
+      if (state.camView === 'video') cameraCanvas.style.opacity = state.camOpacity;
+    });
+
+    sliderVolume.addEventListener('input', (e) => {
+      state.volume = parseFloat(e.target.value);
+      volLabel.textContent = `${Math.round(state.volume * 100)}%`;
+      if (masterGain && audioCtx) {
+        masterGain.gain.setTargetAtTime(state.volume, audioCtx.currentTime, 0.02);
+      }
+    });
+
+    toggleReverb.addEventListener('change', (e) => {
+      state.reverb = e.target.checked;
+      if (reverbWetGain && audioCtx) {
+        reverbWetGain.gain.setTargetAtTime(state.reverb ? 0.24 : 0, audioCtx.currentTime, 0.05);
+      }
+    });
+
+    selectNotation.addEventListener('change', (e) => {
+      state.notation = e.target.value;
+      updateKeyLabels();
+      updateNotesAndChordDisplay();
+    });
+
+    toggleSkeleton.addEventListener('change', (e) => {
+      state.showSkeleton = e.target.checked;
+    });
+
+    toggleFingerLabels.addEventListener('change', (e) => {
+      state.showFingerLabels = e.target.checked;
+    });
+
+    practiceSongBtns.forEach(btn => {
+      btn.addEventListener('click', () => startPractice(btn.dataset.song));
+    });
+    btnStopPractice.addEventListener('click', stopPractice);
+
+    window.addEventListener('resize', () => {
+      updateKeyRects();
+    });
+
+    // Inicialización al cargar
+    window.addEventListener('load', () => {
+      buildPiano();
+      animateParticles();
+    });
+  </script>
+</body>
+</html>
